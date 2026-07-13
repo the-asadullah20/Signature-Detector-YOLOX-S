@@ -21,6 +21,14 @@ app.add_middleware(
 # Include the detection endpoints
 app.include_router(detection.router, tags=["Detection"])
 
+@app.on_event("startup")
+async def startup_event():
+    """
+    Runs model warmup on startup to pre-compile the ONNX graph
+    """
+    from app.services.detector import detector_service
+    detector_service.warmup()
+
 @app.get("/health", tags=["Health"])
 async def health_check():
     """

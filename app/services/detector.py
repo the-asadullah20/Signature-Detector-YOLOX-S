@@ -29,6 +29,19 @@ class SignatureDetector:
         )
         print("ONNX Inference Session loaded successfully on CPU.")
 
+    def warmup(self):
+        """
+        Warm up the model with dummy input to trigger compilation of the ONNX execution graph.
+        """
+        if self.session is None:
+            self._load_model()
+        if self.session is not None:
+            input_name = self.session.get_inputs()[0].name
+            output_name = self.session.get_outputs()[0].name
+            dummy_input = np.zeros((1, 3, settings.INPUT_SIZE[0], settings.INPUT_SIZE[1]), dtype=np.float32)
+            self.session.run([output_name], {input_name: dummy_input})
+            print("ONNX Model warmup execution completed successfully.")
+
     def preprocess(self, image_bytes: bytes):
         """
         Preprocess raw image bytes:

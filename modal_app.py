@@ -21,7 +21,7 @@ image = (
 )
 
 # Deploy as an ASGI app (FastAPI)
-@app.function(image=image)
+@app.function(image=image, cpu=2.0)
 @modal.asgi_app()
 def fastapi_app():
     # Add root directory to python path
