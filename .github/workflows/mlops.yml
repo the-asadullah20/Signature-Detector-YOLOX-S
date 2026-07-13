@@ -34,8 +34,10 @@ jobs:
           pip install --upgrade pip
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
           pip install pytest black ruff mypy evidently mlflow great_expectations \
-                      prometheus_client psutil huggingface_hub tensorboard pycocotools thop
-          pip install --no-build-isolation git+https://github.com/Megvii-BaseDetection/YOLOX.git
+                      prometheus_client psutil huggingface_hub tensorboard
+
+      - name: Vendor YOLOX
+        run: scripts/vendor_yolox.sh
 
       - name: Lint and Format Check
         run: |
