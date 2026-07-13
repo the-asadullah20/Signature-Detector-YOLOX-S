@@ -21,7 +21,7 @@ def download():
         repo_id=repo_id,
         repo_type="dataset",
         local_dir=str(PROJECT_ROOT),
-        allow_patterns=["data/**/*.json"],
+        allow_patterns=["data/**/*"],
     )
     print("Dataset download completed.")
 

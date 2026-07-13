@@ -18,7 +18,7 @@ def test_download(mock_snapshot_download):
             repo_id="test/repo",
             repo_type="dataset",
             local_dir=str(PROJECT_ROOT),
-            allow_patterns=["data/**/*.json"],
+            allow_patterns=["data/**/*"],
         )
 
 
@@ -31,5 +31,5 @@ def test_download_default(mock_snapshot_download):
             repo_id="zaid-SignatureDetection-Netsol/Signature-Detection-Dataset",
             repo_type="dataset",
             local_dir=str(PROJECT_ROOT),
-            allow_patterns=["data/**/*.json"],
+            allow_patterns=["data/**/*"],
         )
