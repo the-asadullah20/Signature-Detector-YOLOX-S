@@ -9,6 +9,7 @@ on:
 env:
   HF_HUB_DISABLE_PROGRESS_BARS: "1"
   PIP_PROGRESS_BAR: "off"
+  HF_TOKEN: ${{ secrets.HF_TOKEN }}
 
 jobs:
   mlops-pipeline:
