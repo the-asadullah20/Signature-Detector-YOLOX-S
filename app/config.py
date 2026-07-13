@@ -13,21 +13,20 @@ class Settings:
     # graph's actual input shape, so it always tracks whatever the model was
     # exported at (see scripts/export_onnx.py, which sources it from exp.test_size).
 
+    # Single canonical local/served filename -- keep this, upload_model.py's
+    # path_in_repo, and the registry in sync. See MODEL_PATH docstring for the
+    # registry cleanup this replaced (model.onnx, model_quantized.onnx,
+    # best_ckpt_yolo_s.onnx, best_ckpt_yolo_s_trained.onnx were all in play before).
+    MODEL_FILENAME: str = "model.onnx"
+
     @property
     def MODEL_PATH(self) -> str:
-        # 1. Check environment variable first
         env_path = os.getenv("MODEL_PATH", None)
         if env_path:
             return os.path.abspath(env_path)
 
-        # 2. Check if a custom trained model exists in the root directory
         root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-        trained_path = os.path.join(root_dir, "best_ckpt_yolo_s_trained.onnx")
-        if os.path.exists(trained_path):
-            return trained_path
-
-        # 3. Fallback to the default placeholder model
-        return os.path.join(root_dir, "best_ckpt_yolo_s.onnx")
+        return os.path.join(root_dir, self.MODEL_FILENAME)
 
 
 settings = Settings()
