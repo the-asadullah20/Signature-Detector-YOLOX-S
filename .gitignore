@@ -14,3 +14,6 @@ __pycache__/
 best_ckpt.pth
 *.onnx
 *.onnx.data
+
+# yolox.core.Trainer's checkpoint/tensorboard output dir (smoke-train scratch only)
+/YOLOX_outputs/
