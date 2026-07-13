@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image
 import onnxruntime as ort
 from app.config import settings
+from app.services.model_download import ensure_model_downloaded
 
 
 class SignatureDetector:
@@ -14,6 +15,9 @@ class SignatureDetector:
         self._load_model()
 
     def _load_model(self):
+        if not os.path.exists(settings.MODEL_PATH):
+            ensure_model_downloaded(settings.MODEL_PATH, settings.MODEL_FILENAME)
+
         if not os.path.exists(settings.MODEL_PATH):
             print(f"Warning: Model file not found at {settings.MODEL_PATH}.")
             return
