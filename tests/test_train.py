@@ -12,7 +12,7 @@ def test_mlops_trainer_smoke_test():
         smoke_test = True
         cache = None
 
-    exp = get_exp()
+    exp = get_exp(exp_name="yolox-nano")
     args = Args()
 
     trainer = MLOpsTrainer(exp, args)
