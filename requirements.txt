@@ -1,0 +1,11 @@
+# API Runtime Dependencies
+fastapi>=0.111.0
+uvicorn>=0.30.1
+python-multipart>=0.0.9
+onnxruntime>=1.18.0
+numpy>=1.24.0,<2.0.0
+pillow>=10.3.0
+
+# Export/Conversion Dependencies (Only needed for export_onnx.py)
+onnx>=1.15.0
+thop>=0.1.1
