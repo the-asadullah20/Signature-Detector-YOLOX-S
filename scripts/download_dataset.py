@@ -13,12 +13,15 @@ def download():
     )
 
     if not repo_id:
-        repo_id = "zaid-SignatureDetection-Netsol/signdetect"
+        repo_id = "zaid-SignatureDetection-Netsol/Signature-Detection-Dataset"
 
     print(f"Downloading dataset from Hugging Face repository: {repo_id}")
 
     snapshot_download(
-        repo_id=repo_id, local_dir=str(PROJECT_ROOT), allow_patterns=["data/**/*.json"]
+        repo_id=repo_id,
+        repo_type="dataset",
+        local_dir=str(PROJECT_ROOT),
+        allow_patterns=["data/**/*.json"]
     )
     print("Dataset download completed.")
 

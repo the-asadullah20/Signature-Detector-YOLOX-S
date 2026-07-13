@@ -16,6 +16,7 @@ def test_download(mock_snapshot_download):
         download()
         mock_snapshot_download.assert_called_once_with(
             repo_id="test/repo",
+            repo_type="dataset",
             local_dir=str(PROJECT_ROOT),
             allow_patterns=["data/**/*.json"],
         )
@@ -27,7 +28,8 @@ def test_download_default(mock_snapshot_download):
     with patch.dict(os.environ, {}, clear=True):
         download()
         mock_snapshot_download.assert_called_once_with(
-            repo_id="zaid-SignatureDetection-Netsol/signdetect",
+            repo_id="zaid-SignatureDetection-Netsol/Signature-Detection-Dataset",
+            repo_type="dataset",
             local_dir=str(PROJECT_ROOT),
             allow_patterns=["data/**/*.json"],
         )
