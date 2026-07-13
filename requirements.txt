@@ -17,4 +17,4 @@ opencv-python==4.9.0.80
 
 # Export/Conversion Dependencies (Only needed for export_onnx.py)
 onnx==1.15.0
-thop==0.1.1
+thop>=0.1.1
