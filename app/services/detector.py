@@ -10,9 +10,13 @@ from app.services.model_download import ensure_model_downloaded
 
 class SignatureDetector:
     def __init__(self):
+        # No I/O here -- constructing the module-level singleton below must
+        # never touch the network or filesystem. Loading happens lazily on
+        # first use (warmup() at FastAPI startup, or detect() otherwise), so
+        # merely importing this module (e.g. test collection) can't trigger
+        # an HF download.
         self.session = None
         self.input_size = None  # (height, width), set once a model is loaded
-        self._load_model()
 
     def _load_model(self):
         if not os.path.exists(settings.MODEL_PATH):

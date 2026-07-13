@@ -62,11 +62,15 @@ jobs:
       - name: Train (Smoke Test)
         run: python scripts/train.py --smoke-test
 
-      - name: Evaluate
-        run: python scripts/evaluate.py
-
       - name: Export ONNX
         run: python scripts/export_onnx.py
+
+      - name: Evaluate
+        # Runs after Export ONNX -- evaluate.py requires a real model.onnx to
+        # already exist locally (no dummy fallback), and only Export ONNX
+        # produces one. It reads settings.MODEL_PATH, i.e. the file export
+        # just wrote, never the registry.
+        run: python scripts/evaluate.py
 
       - name: Upload Model
         # Registry writes only happen on push-to-main or a deliberate manual

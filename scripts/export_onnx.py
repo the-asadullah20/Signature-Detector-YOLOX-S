@@ -46,6 +46,21 @@ def export():
         opset_version=11,
     )
 
+    # upload_model.py only uploads settings.MODEL_FILENAME, not a sidecar --
+    # this model is tiny (well under ONNX's 2GB inline-weights limit), so a
+    # normal export always embeds weights in the single .onnx file. A sidecar
+    # here means some torch/exporter version defaulted to external-data mode
+    # (this is exactly how the registry's model.onnx ended up broken before:
+    # a .data reference was uploaded without ever uploading the .data file
+    # alongside it). Fail loudly instead of silently publishing that again.
+    sidecar = Path(str(output_path) + ".data")
+    if sidecar.exists():
+        raise RuntimeError(
+            f"Export produced an external-data sidecar ({sidecar}) that this pipeline "
+            "does not upload. Pin/inspect the torch version -- its ONNX exporter "
+            "default likely changed to split large weights out of the .onnx file."
+        )
+
     print(f"Model exported successfully to {output_path} (input size {h}x{w}).")
 
 
