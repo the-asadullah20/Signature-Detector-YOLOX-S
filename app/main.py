@@ -1,7 +1,10 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
+from prometheus_client import generate_latest
+import psutil
 from app.config import settings
 from app.routers import detection
+from app.monitoring import REQUEST_COUNT, CPU_USAGE, RAM_USAGE
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -34,4 +37,12 @@ async def health_check():
     """
     API Health status check
     """
+    REQUEST_COUNT.labels(endpoint="/health", status="200").inc()
     return {"status": "healthy", "service": settings.PROJECT_NAME}
+
+@app.get("/metrics")
+def metrics():
+    # Record current server hardware utilization
+    CPU_USAGE.set(psutil.cpu_percent())
+    RAM_USAGE.set(psutil.virtual_memory().percent)
+    return Response(generate_latest(), media_type="text/plain")

@@ -5,15 +5,25 @@ class Settings:
     VERSION: str = "1.0.0"
     API_PREFIX: str = "/api/v1"
     
-    # Path to the exported ONNX model
-    MODEL_PATH: str = os.getenv(
-        "MODEL_PATH", 
-        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "best_ckpt_yolo_s.onnx"))
-    )
-    
     # Default detection settings
     DEFAULT_CONF_THRESHOLD: float = 0.35
     DEFAULT_IOU_THRESHOLD: float = 0.45
     INPUT_SIZE: tuple = (416, 416)
+
+    @property
+    def MODEL_PATH(self) -> str:
+        # 1. Check environment variable first
+        env_path = os.getenv("MODEL_PATH", None)
+        if env_path:
+            return os.path.abspath(env_path)
+            
+        # 2. Check if a custom trained model exists in the root directory
+        root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        trained_path = os.path.join(root_dir, "best_ckpt_yolo_s_trained.onnx")
+        if os.path.exists(trained_path):
+            return trained_path
+            
+        # 3. Fallback to the default placeholder model
+        return os.path.join(root_dir, "best_ckpt_yolo_s.onnx")
 
 settings = Settings()

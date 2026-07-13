@@ -27,7 +27,7 @@ class SignatureDetector:
             sess_options=opts, 
             providers=["CPUExecutionProvider"]
         )
-        print("ONNX Inference Session loaded successfully on CPU.")
+        print(f"ONNX Inference Session loaded successfully on CPU from: {settings.MODEL_PATH}")
 
     def warmup(self):
         """
