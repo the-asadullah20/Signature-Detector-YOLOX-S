@@ -27,7 +27,7 @@ def test_download_default(mock_snapshot_download):
     with patch.dict(os.environ, {}, clear=True):
         download()
         mock_snapshot_download.assert_called_once_with(
-            repo_id="the-asadullah20/Signature-Detector-YOLOX-S",
+            repo_id="zaid-SignatureDetection-Netsol/signdetect",
             local_dir=str(PROJECT_ROOT),
             allow_patterns=["data/**/*.json"],
         )

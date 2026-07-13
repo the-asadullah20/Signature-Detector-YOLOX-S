@@ -20,7 +20,7 @@ def upload():
     )
 
     if not repo_id:
-        repo_id = "the-asadullah20/Signature-Detector-YOLOX-S"
+        repo_id = "zaid-SignatureDetection-Netsol/signdetect"
 
     onnx_path = settings.MODEL_PATH
     if not os.path.exists(onnx_path):

@@ -13,7 +13,7 @@ def download():
     )
 
     if not repo_id:
-        repo_id = "the-asadullah20/Signature-Detector-YOLOX-S"
+        repo_id = "zaid-SignatureDetection-Netsol/signdetect"
 
     print(f"Downloading dataset from Hugging Face repository: {repo_id}")
 
