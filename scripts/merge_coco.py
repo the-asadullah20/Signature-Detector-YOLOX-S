@@ -77,29 +77,35 @@ def merge_split(dataset_dir, split_prefix, output_dir, output_ann_file):
 
         # Merge images and copy them
         image_id_map = {}
+        skipped_images = 0
         for img in coco_data.get("images", []):
             old_id = img["id"]
-            new_id = next_image_id
-            image_id_map[old_id] = new_id
-
             old_filename = img["file_name"]
-            new_filename = f"{subdir.name}_{old_filename}"
-
             src_img_path = subdir / old_filename
-            dst_img_path = output_dir / new_filename
 
-            # Copy file (using copy2 to preserve metadata)
+            # Only merge and copy if the file exists on disk
             if src_img_path.exists():
+                new_id = next_image_id
+                image_id_map[old_id] = new_id
+
+                new_filename = f"{subdir.name}_{old_filename}"
+                dst_img_path = output_dir / new_filename
+
                 shutil.copy2(src_img_path, dst_img_path)
+
+                new_img = img.copy()
+                new_img["id"] = new_id
+                new_img["file_name"] = new_filename
+                merged_data["images"].append(new_img)
+
+                next_image_id += 1
             else:
-                print(f"Warning: Image file {src_img_path} not found.")
+                skipped_images += 1
 
-            new_img = img.copy()
-            new_img["id"] = new_id
-            new_img["file_name"] = new_filename
-            merged_data["images"].append(new_img)
-
-            next_image_id += 1
+        if skipped_images > 0:
+            print(
+                f"Note: Skipped {skipped_images} images in {subdir.name} because they were not downloaded."
+            )
 
         # Merge annotations
         for ann in coco_data.get("annotations", []):
