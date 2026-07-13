@@ -10,6 +10,7 @@ from app.config import settings
 class SignatureDetector:
     def __init__(self):
         self.session = None
+        self.input_size = None  # (height, width), set once a model is loaded
         self._load_model()
 
     def _load_model(self):
@@ -26,8 +27,17 @@ class SignatureDetector:
         self.session = ort.InferenceSession(
             settings.MODEL_PATH, sess_options=opts, providers=["CPUExecutionProvider"]
         )
+
+        # The exported graph has a static H/W (only batch is a dynamic axis), so
+        # read the input size straight off the model instead of hardcoding it --
+        # this is what keeps preprocessing in sync with whatever size the
+        # checkpoint was actually exported at (see scripts/export_onnx.py).
+        input_shape = self.session.get_inputs()[0].shape  # [batch, 3, H, W]
+        self.input_size = (int(input_shape[2]), int(input_shape[3]))
+
         print(
-            f"ONNX Inference Session loaded successfully on CPU from: {settings.MODEL_PATH}"
+            f"ONNX Inference Session loaded successfully on CPU from: "
+            f"{settings.MODEL_PATH} (input size {self.input_size[0]}x{self.input_size[1]})"
         )
 
     def warmup(self):
@@ -39,9 +49,8 @@ class SignatureDetector:
         if self.session is not None:
             input_name = self.session.get_inputs()[0].name
             output_name = self.session.get_outputs()[0].name
-            dummy_input = np.zeros(
-                (1, 3, settings.INPUT_SIZE[0], settings.INPUT_SIZE[1]), dtype=np.float32
-            )
+            h, w = self.input_size
+            dummy_input = np.zeros((1, 3, h, w), dtype=np.float32)
             self.session.run([output_name], {input_name: dummy_input})
             print("ONNX Model warmup execution completed successfully.")
 
@@ -49,18 +58,18 @@ class SignatureDetector:
         """
         Preprocess raw image bytes:
         1. Load image and convert to RGB.
-        2. Letterbox resize to 416x416.
+        2. Letterbox resize to the model's input size.
         3. Convert to float32 NumPy array.
         4. Swap channels from RGB to BGR (YOLOX expectation).
         5. Transpose shape from HWC to CHW.
-        6. Expand dimensions to (1, 3, 416, 416).
+        6. Expand dimensions to (1, 3, H, W).
         """
         img = Image.open(io.BytesIO(image_bytes))
         if img.mode != "RGB":
             img = img.convert("RGB")
 
         orig_w, orig_h = img.size
-        tw, th = settings.INPUT_SIZE
+        th, tw = self.input_size
 
         # Scale factor
         scale = min(tw / orig_w, th / orig_h)
@@ -70,7 +79,7 @@ class SignatureDetector:
         img_resized = img.resize((nw, nh), Image.Resampling.BILINEAR)
 
         # Pad to target input size with YOLOX background color (114)
-        padded_img = Image.new("RGB", settings.INPUT_SIZE, (114, 114, 114))
+        padded_img = Image.new("RGB", (tw, th), (114, 114, 114))
         padded_img.paste(img_resized, (0, 0))
 
         # Convert to numpy array

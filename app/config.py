@@ -9,7 +9,9 @@ class Settings:
     # Default detection settings
     DEFAULT_CONF_THRESHOLD: float = 0.35
     DEFAULT_IOU_THRESHOLD: float = 0.45
-    INPUT_SIZE: tuple = (416, 416)
+    # No INPUT_SIZE here: SignatureDetector derives it from the loaded ONNX
+    # graph's actual input shape, so it always tracks whatever the model was
+    # exported at (see scripts/export_onnx.py, which sources it from exp.test_size).
 
     @property
     def MODEL_PATH(self) -> str:

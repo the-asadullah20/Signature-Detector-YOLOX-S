@@ -57,18 +57,26 @@ class MLOpsTrainer(Trainer):
 def make_parser():
     parser = argparse.ArgumentParser("Signature Detector Training")
     parser.add_argument(
-        "-f", "--exp_file", default=DEFAULT_EXP_FILE, type=str,
+        "-f",
+        "--exp_file",
+        default=DEFAULT_EXP_FILE,
+        type=str,
         help="Experiment description file",
     )
     parser.add_argument("-expn", "--experiment-name", type=str, default=None)
     parser.add_argument("-c", "--ckpt", default=None, type=str, help="Checkpoint path")
     parser.add_argument("-b", "--batch-size", type=int, default=8, help="Batch size")
     parser.add_argument(
-        "--cache", type=str, nargs="?", const="ram", default=None,
+        "--cache",
+        type=str,
+        nargs="?",
+        const="ram",
+        default=None,
         help="Cache images to ram/disk for faster training",
     )
     parser.add_argument(
-        "--smoke-test", action="store_true",
+        "--smoke-test",
+        action="store_true",
         help="Run one epoch on a tiny data subset to verify the training code runs",
     )
     return parser
@@ -104,7 +112,8 @@ def main():
 
     if args.smoke_test:
         exp.max_epoch = 1
-        exp.eval_interval = 1  # force the eval path to run so it's actually smoke-tested
+        # Force the eval path to run every epoch so it's actually smoke-tested too.
+        exp.eval_interval = 1
         print("Smoke-test mode: 1 epoch, evaluating every epoch.")
 
     trainer = MLOpsTrainer(exp, args)
