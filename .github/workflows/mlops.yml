@@ -1,4 +1,4 @@
-name: YOLOX-Nano Signature Detector MLOps
+name: Signature Detector MLOps
 
 on:
   push:
