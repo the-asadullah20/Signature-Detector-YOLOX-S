@@ -1,12 +1,13 @@
 import os
 import sys
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 # Add workspace directory to python path
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from scripts.download_dataset import download, PROJECT_ROOT
+
 
 @patch("scripts.download_dataset.snapshot_download")
 def test_download(mock_snapshot_download):
@@ -16,8 +17,9 @@ def test_download(mock_snapshot_download):
         mock_snapshot_download.assert_called_once_with(
             repo_id="test/repo",
             local_dir=str(PROJECT_ROOT),
-            allow_patterns=["data/**/*.json"]
+            allow_patterns=["data/**/*.json"],
         )
+
 
 @patch("scripts.download_dataset.snapshot_download")
 def test_download_default(mock_snapshot_download):
@@ -27,5 +29,5 @@ def test_download_default(mock_snapshot_download):
         mock_snapshot_download.assert_called_once_with(
             repo_id="the-asadullah20/Signature-Detector-YOLOX-S",
             local_dir=str(PROJECT_ROOT),
-            allow_patterns=["data/**/*.json"]
+            allow_patterns=["data/**/*.json"],
         )

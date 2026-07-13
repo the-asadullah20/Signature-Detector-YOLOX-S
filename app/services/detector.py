@@ -6,28 +6,29 @@ from PIL import Image
 import onnxruntime as ort
 from app.config import settings
 
+
 class SignatureDetector:
     def __init__(self):
         self.session = None
         self._load_model()
-        
+
     def _load_model(self):
         if not os.path.exists(settings.MODEL_PATH):
             print(f"Warning: Model file not found at {settings.MODEL_PATH}.")
             return
-            
+
         # Optimize Session Options for fast CPU execution
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 2
         opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        
+
         self.session = ort.InferenceSession(
-            settings.MODEL_PATH, 
-            sess_options=opts, 
-            providers=["CPUExecutionProvider"]
+            settings.MODEL_PATH, sess_options=opts, providers=["CPUExecutionProvider"]
         )
-        print(f"ONNX Inference Session loaded successfully on CPU from: {settings.MODEL_PATH}")
+        print(
+            f"ONNX Inference Session loaded successfully on CPU from: {settings.MODEL_PATH}"
+        )
 
     def warmup(self):
         """
@@ -38,7 +39,9 @@ class SignatureDetector:
         if self.session is not None:
             input_name = self.session.get_inputs()[0].name
             output_name = self.session.get_outputs()[0].name
-            dummy_input = np.zeros((1, 3, settings.INPUT_SIZE[0], settings.INPUT_SIZE[1]), dtype=np.float32)
+            dummy_input = np.zeros(
+                (1, 3, settings.INPUT_SIZE[0], settings.INPUT_SIZE[1]), dtype=np.float32
+            )
             self.session.run([output_name], {input_name: dummy_input})
             print("ONNX Model warmup execution completed successfully.")
 
@@ -55,33 +58,33 @@ class SignatureDetector:
         img = Image.open(io.BytesIO(image_bytes))
         if img.mode != "RGB":
             img = img.convert("RGB")
-            
+
         orig_w, orig_h = img.size
         tw, th = settings.INPUT_SIZE
-        
+
         # Scale factor
         scale = min(tw / orig_w, th / orig_h)
         nw, nh = int(orig_w * scale), int(orig_h * scale)
-        
+
         # Resize keeping aspect ratio
         img_resized = img.resize((nw, nh), Image.Resampling.BILINEAR)
-        
+
         # Pad to target input size with YOLOX background color (114)
         padded_img = Image.new("RGB", settings.INPUT_SIZE, (114, 114, 114))
         padded_img.paste(img_resized, (0, 0))
-        
+
         # Convert to numpy array
         img_data = np.array(padded_img, dtype=np.float32)
-        
+
         # Convert RGB to BGR
         img_data = img_data[:, :, [2, 1, 0]]
-        
+
         # HWC to CHW
         img_data = img_data.transpose(2, 0, 1)
-        
+
         # Add batch dimension (1, 3, 416, 416)
         img_data = np.expand_dims(img_data, axis=0)
-        
+
         return img_data, scale, orig_w, orig_h
 
     def nms(self, boxes: np.ndarray, scores: np.ndarray, iou_threshold: float):
@@ -92,29 +95,29 @@ class SignatureDetector:
         y1 = boxes[:, 1]
         x2 = boxes[:, 2]
         y2 = boxes[:, 3]
-        
+
         areas = (x2 - x1) * (y2 - y1)
         order = scores.argsort()[::-1]
-        
+
         keep = []
         while order.size > 0:
             i = order[0]
             keep.append(i)
-            
+
             xx1 = np.maximum(x1[i], x1[order[1:]])
             yy1 = np.maximum(y1[i], y1[order[1:]])
             xx2 = np.minimum(x2[i], x2[order[1:]])
             yy2 = np.minimum(y2[i], y2[order[1:]])
-            
+
             w = np.maximum(0.0, xx2 - xx1)
             h = np.maximum(0.0, yy2 - yy1)
             inter = w * h
-            
+
             ovr = inter / (areas[i] + areas[order[1:]] - inter + 1e-16)
-            
+
             inds = np.where(ovr <= iou_threshold)[0]
             order = order[inds + 1]
-            
+
         return keep
 
     def detect(self, image_bytes: bytes, conf_threshold: float, iou_threshold: float):
@@ -122,74 +125,79 @@ class SignatureDetector:
             # Lazy load model if it was not available at init
             self._load_model()
             if self.session is None:
-                raise RuntimeError("Model file not found. Please run model export first.")
-                
+                raise RuntimeError(
+                    "Model file not found. Please run model export first."
+                )
+
         start_time = time.time()
-        
+
         # 1. Preprocess
         img_data, scale, orig_w, orig_h = self.preprocess(image_bytes)
-        
+
         # 2. Run ONNX Session
         input_name = self.session.get_inputs()[0].name
         output_name = self.session.get_outputs()[0].name
-        
+
         outputs = self.session.run([output_name], {input_name: img_data})[0]
-        predictions = outputs[0]  # Shape: (3549, 6) -> [x_center, y_center, w, h, obj_score, class_score]
-        
+        predictions = outputs[
+            0
+        ]  # Shape: (3549, 6) -> [x_center, y_center, w, h, obj_score, class_score]
+
         # 3. Postprocess
         boxes = predictions[:, :4]
         obj_scores = predictions[:, 4]
         class_scores = predictions[:, 5]
         scores = obj_scores * class_scores
-        
+
         # Filter detections above confidence threshold
         keep_indices = scores > conf_threshold
         filtered_boxes = boxes[keep_indices]
         filtered_scores = scores[keep_indices]
-        
+
         result_boxes = []
         max_score = 0.0
-        
+
         if len(filtered_boxes) > 0:
             # Convert center-format [x_center, y_center, w, h] to corner-format [x1, y1, x2, y2]
             x_center = filtered_boxes[:, 0]
             y_center = filtered_boxes[:, 1]
             w = filtered_boxes[:, 2]
             h = filtered_boxes[:, 3]
-            
+
             x1 = x_center - w / 2
             y1 = y_center - h / 2
             x2 = x_center + w / 2
             y2 = y_center + h / 2
-            
+
             # Scale coordinates back to original image size
             x1 = np.clip(x1 / scale, 0, orig_w)
             y1 = np.clip(y1 / scale, 0, orig_h)
             x2 = np.clip(x2 / scale, 0, orig_w)
             y2 = np.clip(y2 / scale, 0, orig_h)
-            
+
             boxes_xyxy = np.stack([x1, y1, x2, y2], axis=1)
-            
+
             # Apply NMS
             keep = self.nms(boxes_xyxy, filtered_scores, iou_threshold)
-            
+
             final_boxes = boxes_xyxy[keep]
             final_scores = filtered_scores[keep]
-            
+
             for box in final_boxes:
                 result_boxes.append([int(round(coord)) for coord in box])
-                
+
             if len(final_scores) > 0:
                 max_score = float(np.max(final_scores))
-                
+
         inference_time_ms = (time.time() - start_time) * 1000
-        
+
         return {
             "has_signature": len(result_boxes) > 0,
             "confidence": round(max_score, 4),
             "boxes": result_boxes,
-            "inference_time_ms": round(inference_time_ms, 2)
+            "inference_time_ms": round(inference_time_ms, 2),
         }
+
 
 # Global singleton instance
 detector_service = SignatureDetector()

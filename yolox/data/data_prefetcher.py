@@ -1,5 +1,6 @@
 import torch
 
+
 class DataPrefetcher:
     def __init__(self, loader):
         self.loader = iter(loader)
@@ -10,7 +11,7 @@ class DataPrefetcher:
         else:
             # CPU Fallback: Skip stream initialization
             self.preload()
-            
+
     def preload(self):
         try:
             # Load the next batch
@@ -19,12 +20,12 @@ class DataPrefetcher:
             self.next_input = None
             self.next_target = None
             return
-            
+
         if self._cuda_available:
             with torch.cuda.stream(self.stream):
                 self.next_input = self.next_input.cuda(non_blocking=True)
                 self.next_target = self.next_target.cuda(non_blocking=True)
-                
+
     def next(self):
         input = self.next_input
         target = self.next_target
