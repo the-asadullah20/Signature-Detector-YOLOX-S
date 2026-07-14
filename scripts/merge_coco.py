@@ -1,3 +1,4 @@
+import re
 import sys
 import os
 import shutil
@@ -6,6 +7,37 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data"
+
+SIGNATURE_CATEGORY = {"id": 1, "name": "signature", "supercategory": "none"}
+
+
+def _normalize(name):
+    return re.sub(r"[^a-z0-9]", "", str(name).lower())
+
+
+def _is_signature_category(cat):
+    """
+    Roboflow COCO exports include a root/placeholder category (supercategory
+    "none") alongside real leaf classes -- and leaf ids/names differ across
+    sources (some have "stamp", one has a non-signature logo category, one
+    leaf is uselessly named "0"). We only ever want the single "signature"
+    class, mapped to one canonical id, regardless of what each source calls it.
+    """
+    supercategory = cat.get("supercategory", "none")
+    if supercategory == "none":
+        # This is the root placeholder itself, never a usable leaf class.
+        return False
+
+    name = _normalize(cat.get("name", ""))
+    if "signat" in name:
+        return True
+
+    # A leaf named something useless like "0" carries no signal -- fall back
+    # to the supercategory name (often the dataset name, e.g. "Signature-Detection").
+    if not name or name.isdigit():
+        return "signat" in _normalize(supercategory)
+
+    return False
 
 
 def link_data(src, dst):
@@ -33,11 +65,9 @@ def merge_split(dataset_dir, split_prefix, output_dir, output_ann_file):
         f"Found {len(subdirs)} subdirectories for prefix {split_prefix}: {[d.name for d in subdirs]}"
     )
 
-    merged_data = {"images": [], "annotations": [], "categories": []}
-
-    # Track category mapping to ensure unified categories
-    cat_name_to_id = {}
-    next_cat_id = 1
+    # Single canonical output class -- source category ids/names never
+    # dictate the output categories (see _is_signature_category).
+    merged_data = {"images": [], "annotations": [], "categories": [SIGNATURE_CATEGORY]}
 
     next_image_id = 1
     next_ann_id = 1
@@ -59,21 +89,13 @@ def merge_split(dataset_dir, split_prefix, output_dir, output_ann_file):
         with open(ann_file, "r") as f:
             coco_data = json.load(f)
 
-        # Merge categories first
-        cat_id_map = {}
-        for cat in coco_data.get("categories", []):
-            name = cat["name"]
-            if name not in cat_name_to_id:
-                cat_name_to_id[name] = next_cat_id
-                merged_data["categories"].append(
-                    {
-                        "id": next_cat_id,
-                        "name": name,
-                        "supercategory": cat.get("supercategory", "none"),
-                    }
-                )
-                next_cat_id += 1
-            cat_id_map[cat["id"]] = cat_name_to_id[name]
+        # Classify each source category as signature or not -- root
+        # placeholders, "stamp", and any other non-signature category are
+        # dropped rather than merged in as their own class.
+        is_signature_cat_id = {
+            cat["id"]: _is_signature_category(cat)
+            for cat in coco_data.get("categories", [])
+        }
 
         # Merge images and copy them
         image_id_map = {}
@@ -107,23 +129,34 @@ def merge_split(dataset_dir, split_prefix, output_dir, output_ann_file):
                 f"Note: Skipped {skipped_images} images in {subdir.name} because they were not downloaded."
             )
 
-        # Merge annotations
+        # Merge annotations -- drop any whose category isn't signature rather
+        # than keeping them under some other class id. An image that loses
+        # all its annotations this way is a legitimate negative sample.
+        dropped_non_signature = 0
         for ann in coco_data.get("annotations", []):
             old_img_id = ann["image_id"]
             if old_img_id not in image_id_map:
                 continue
+            if not is_signature_cat_id.get(ann["category_id"], False):
+                dropped_non_signature += 1
+                continue
+
             new_img_id = image_id_map[old_img_id]
             images_with_annotations.add(new_img_id)
 
             new_ann = ann.copy()
             new_ann["id"] = next_ann_id
             new_ann["image_id"] = new_img_id
-            new_ann["category_id"] = cat_id_map.get(
-                ann["category_id"], ann["category_id"]
-            )
+            new_ann["category_id"] = SIGNATURE_CATEGORY["id"]
             merged_data["annotations"].append(new_ann)
 
             next_ann_id += 1
+
+        if dropped_non_signature > 0:
+            print(
+                f"Note: Dropped {dropped_non_signature} non-signature annotations "
+                f"in {subdir.name}."
+            )
 
     # Save merged annotations
     os.makedirs(output_ann_file.parent, exist_ok=True)

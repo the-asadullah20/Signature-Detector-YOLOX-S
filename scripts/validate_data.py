@@ -24,6 +24,34 @@ def validate_split(ann_file_path):
 
     images = data.get("images", [])
     annotations = data.get("annotations", [])
+    categories = data.get("categories", [])
+
+    # 0. Exactly one category, and every annotation must reference it -- this
+    # is what a training config with num_classes=1 requires. merge_coco.py is
+    # supposed to guarantee this by construction; this check exists so a
+    # regression there (or a hand-edited/foreign annotation file) fails here
+    # instead of surfacing as a training crash inside YOLOX's one_hot.
+    if len(categories) != 1:
+        print(
+            f"Validation failed: expected exactly 1 category, found {len(categories)}: "
+            f"{[c.get('name') for c in categories]}."
+        )
+        return False
+
+    expected_category_id = categories[0]["id"]
+
+    if annotations:
+        df_cat = pd.DataFrame(annotations)[["category_id"]]
+        ge_cat = ge.from_pandas(df_cat)
+        res_cat = ge_cat.expect_column_values_to_be_in_set(
+            "category_id", [expected_category_id]
+        )
+        if not res_cat.success:
+            print(
+                f"Validation failed: all annotation category_id values must equal "
+                f"{expected_category_id} (the single '{categories[0]['name']}' category)."
+            )
+            return False
 
     if not images:
         print("Warning: No images found in annotation file.")
