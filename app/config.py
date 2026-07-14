@@ -9,9 +9,6 @@ class Settings:
     # Default detection settings
     DEFAULT_CONF_THRESHOLD: float = 0.35
     DEFAULT_IOU_THRESHOLD: float = 0.45
-<<<<<<< HEAD
-    INPUT_SIZE: tuple = (640, 640)
-=======
     # No INPUT_SIZE here: SignatureDetector derives it from the loaded ONNX
     # graph's actual input shape, so it always tracks whatever the model was
     # exported at (see scripts/export_onnx.py, which sources it from exp.test_size).
@@ -31,6 +28,5 @@ class Settings:
         root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         return os.path.join(root_dir, self.MODEL_FILENAME)
 
->>>>>>> b421c45c7f3a2a5565a997a692de4ed7fa20c048
 
 settings = Settings()

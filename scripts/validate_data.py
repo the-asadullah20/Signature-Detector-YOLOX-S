@@ -132,13 +132,15 @@ def main():
 
     ann_files = list(ann_dir.glob("*.json"))
     if not ann_files:
-        print(f"No annotation files found in {ann_dir}. Checking raw dataset paths...")
-        raw_dir = PROJECT_ROOT / "data" / "asad.v1.coco"
-        ann_files = list(raw_dir.glob("**/_annotations.coco.json"))
-
-    if not ann_files:
-        print("No annotation files found to validate.")
-        sys.exit(0)
+        # No silent fallback to the raw, un-merged per-source files here: those
+        # legitimately have multiple categories (merge_coco.py's whole job is
+        # to normalize that away), so "validating" them would either report a
+        # false pass on the wrong data or -- with the category checks above --
+        # fail for a reason that has nothing to do with real data quality.
+        print(
+            f"No annotation files found in {ann_dir}. Run scripts/merge_coco.py first."
+        )
+        sys.exit(1)
 
     all_success = True
     for ann_file in ann_files:

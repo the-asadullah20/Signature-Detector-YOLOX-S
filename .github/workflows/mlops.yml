@@ -50,11 +50,15 @@ jobs:
       - name: Download Dataset
         run: python scripts/download_dataset.py
 
-      - name: Validate Data
-        run: python scripts/validate_data.py
-
       - name: Merge COCO Datasets
         run: python scripts/merge_coco.py
+
+      - name: Validate Data
+        # Runs after merge -- it validates data/merged/annotations/*.json, the
+        # single-category, category_id-normalized output merge_coco.py
+        # produces, not the raw per-source files (which legitimately have
+        # multiple categories and are exactly what merge_coco.py normalizes away).
+        run: python scripts/validate_data.py
 
       - name: Run Tests
         run: pytest tests/
