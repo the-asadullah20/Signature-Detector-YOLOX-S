@@ -14,6 +14,6 @@ class Settings:
     # Default detection settings
     DEFAULT_CONF_THRESHOLD: float = 0.35
     DEFAULT_IOU_THRESHOLD: float = 0.45
-    INPUT_SIZE: tuple = (416, 416)
+    INPUT_SIZE: tuple = (640, 640)
 
 settings = Settings()
