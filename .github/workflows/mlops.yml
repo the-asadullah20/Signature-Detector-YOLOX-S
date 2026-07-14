@@ -1,0 +1,79 @@
+name: Signature Detector MLOps
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  # Lets Zaid manually re-run the pipeline (e.g. after publishing a new
+  # checkpoint to the signdetect registry from Kaggle) without pushing a commit.
+  workflow_dispatch: {}
+
+env:
+  HF_HUB_DISABLE_PROGRESS_BARS: "1"
+  PIP_PROGRESS_BAR: "off"
+  HF_TOKEN: ${{ secrets.HF_TOKEN }}
+
+jobs:
+  mlops-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: "pip"
+
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libglib2.0-0
+
+      - name: Install Python Dependencies
+        run: |
+          pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install pytest black ruff mypy evidently mlflow great_expectations \
+                      prometheus_client psutil huggingface_hub tensorboard
+
+      - name: Vendor YOLOX
+        run: scripts/vendor_yolox.sh
+
+      - name: Lint and Format Check
+        run: |
+          black --check .
+          ruff check .
+
+      - name: Download Dataset
+        run: python scripts/download_dataset.py
+
+      - name: Validate Data
+        run: python scripts/validate_data.py
+
+      - name: Merge COCO Datasets
+        run: python scripts/merge_coco.py
+
+      - name: Run Tests
+        run: pytest tests/
+
+      - name: Train (Smoke Test)
+        run: python scripts/train.py --smoke-test
+
+      - name: Export ONNX
+        run: python scripts/export_onnx.py
+
+      - name: Evaluate
+        # Runs after Export ONNX -- evaluate.py requires a real model.onnx to
+        # already exist locally (no dummy fallback), and only Export ONNX
+        # produces one. It reads settings.MODEL_PATH, i.e. the file export
+        # just wrote, never the registry.
+        run: python scripts/evaluate.py
+
+      - name: Upload Model
+        # Registry writes only happen on push-to-main or a deliberate manual
+        # run -- never on pull_request, so a PR can't clobber the production model.
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: python scripts/upload_model.py
