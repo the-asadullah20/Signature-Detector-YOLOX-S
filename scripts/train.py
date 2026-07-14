@@ -1,196 +1,121 @@
-import os
-import sys
 import argparse
+import sys
 from pathlib import Path
+
 import torch
 
-# Add workspace directory to python path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(PROJECT_ROOT))
 
-# Phase 3.1: Mocking CUDA Devices when CUDA is not available
-if not torch.cuda.is_available():
-    print("CUDA is not available. Configuring CPU-only mode...")
+from yolox.core import Trainer  # noqa: E402
+from yolox.exp import check_exp_value, get_exp  # noqa: E402
 
-    # Mock set_device
+DEFAULT_EXP_FILE = str(PROJECT_ROOT / "configs" / "yolox_s_signature.py")
+
+if not torch.cuda.is_available():
+    # yolox.core.Trainer.before_train() calls torch.cuda.set_device() unconditionally,
+    # even for a single-process CPU run, which raises with no CUDA device present.
     torch.cuda.set_device = lambda *a, **kw: None
 
-    # Mock GradScaler (Adopted mixed-precision training crashes on CPU)
-    # Replaced lambda with proper DummyGradScaler class to fix RecursionError
-    class DummyGradScaler:
-        def __init__(self, *a, **kw):
-            pass
 
-        def scale(self, loss):
-            return loss
-
-        def step(self, optimizer):
-            optimizer.step()
-
-        def update(self):
-            pass
-
-    torch.cuda.amp.GradScaler = DummyGradScaler
-    if hasattr(torch, "amp"):
-        torch.amp.GradScaler = DummyGradScaler
-
-# Import YOLOX dependencies with fallback stubs for testing
-try:
-    from yolox.core import Trainer
-    from yolox.exp import get_exp
-except ImportError:
-    print("YOLOX library not installed. Using stubs for testing and validation.")
-
-    class Trainer:
-        def __init__(self, exp, args):
-            self.exp = exp
-            self.args = args
-            self.train_loader = None
-            self.evaluator = None
-
-        def before_train(self):
-            print("Running super().before_train() mock...")
-
-            # Create mock dataloader and evaluator
-            class MockDataset:
-                def __init__(self):
-                    self.ids = list(range(100))
-                    self.num_imgs = 100
-
-            class MockLoader:
-                def __init__(self):
-                    self.dataset = MockDataset()
-
-                def __iter__(self):
-                    return iter(
-                        [[torch.zeros(2, 3, 416, 416), torch.zeros(2, 5), None, None]]
-                    )
-
-            class MockEvaluator:
-                def __init__(self):
-                    self.dataloader = MockLoader()
-
-            self.train_loader = MockLoader()
-            self.evaluator = MockEvaluator()
-
-        def train(self):
-            self.before_train()
-            print("Running mock training loop...")
-            print(
-                f"Num train ids limited for smoke-test: {len(self.train_loader.dataset.ids)}"
-            )
-            print(
-                f"Num eval ids limited for smoke-test: {len(self.evaluator.dataloader.dataset.ids)}"
-            )
-            print("Training mock complete.")
-
-    def get_exp(exp_file=None, exp_name=None):
-        class MockExp:
-            def __init__(self):
-                self.data_num_workers = 4
-                self.cache_img = None
-                self.max_epoch = 10
-
-            def get_model(self):
-                return torch.nn.Linear(10, 2)
-
-        return MockExp()
-
-
-# Phase 3.3 & Phase 3.7: Custom MLOpsTrainer with dataset limit logic in before_train
 class MLOpsTrainer(Trainer):
+    """Trainer with CPU-safe device handling and an optional smoke-test dataset cap."""
+
+    def __init__(self, exp, args):
+        super().__init__(exp, args)
+        if not torch.cuda.is_available():
+            self.device = "cpu"
+
     def before_train(self):
         super().before_train()
-        if self.args.smoke_test:
-            # Safely limit train loader dataset size
-            if hasattr(self, "train_loader") and self.train_loader:
-                dataset = self.train_loader.dataset
-                # Unpack wrapped datasets (e.g. ConcatDataset, Subset, etc.)
-                while hasattr(dataset, "dataset"):
-                    dataset = dataset.dataset
-                if hasattr(dataset, "ids"):
-                    dataset.ids = dataset.ids[:4]
-                    dataset.num_imgs = len(dataset.ids)
-                    print(
-                        f"Smoke-test: Train dataset size limited to {dataset.num_imgs}"
-                    )
+        if getattr(self.args, "smoke_test", False):
+            # train_loader.dataset is a MosaicDetection wrapper, not the underlying
+            # COCODataset, so expose the unwrapped datasets for callers/tests to inspect.
+            self.train_dataset = self._limit_dataset(self.train_loader.dataset, "Train")
+            self.eval_dataset = self._limit_dataset(
+                self.evaluator.dataloader.dataset, "Evaluator"
+            )
 
-            # Safely limit evaluator dataset size
-            if (
-                hasattr(self, "evaluator")
-                and self.evaluator
-                and self.evaluator.dataloader
-            ):
-                dataset = self.evaluator.dataloader.dataset
-                while hasattr(dataset, "dataset"):
-                    dataset = dataset.dataset
-                if hasattr(dataset, "ids"):
-                    dataset.ids = dataset.ids[:4]
-                    dataset.num_imgs = len(dataset.ids)
-                    print(
-                        f"Smoke-test: Evaluator dataset size limited to {dataset.num_imgs}"
-                    )
+    @staticmethod
+    def _limit_dataset(dataset, label, n=4):
+        # Unwrap wrapped datasets (MosaicDetection stores it as `_dataset`,
+        # other wrappers like Subset/ConcatDataset use `dataset`).
+        while not hasattr(dataset, "ids"):
+            if hasattr(dataset, "_dataset"):
+                dataset = dataset._dataset
+            elif hasattr(dataset, "dataset"):
+                dataset = dataset.dataset
+            else:
+                break
+        if hasattr(dataset, "ids"):
+            dataset.ids = dataset.ids[:n]
+            dataset.num_imgs = len(dataset.ids)
+            print(f"Smoke-test: {label} dataset size limited to {dataset.num_imgs}")
+        return dataset
 
 
 def make_parser():
-    parser = argparse.ArgumentParser("YOLOX Training")
+    parser = argparse.ArgumentParser("Signature Detector Training")
     parser.add_argument(
-        "-f", "--exp_file", default=None, type=str, help="Experiment description file"
+        "-f",
+        "--exp_file",
+        default=DEFAULT_EXP_FILE,
+        type=str,
+        help="Experiment description file",
     )
-    parser.add_argument(
-        "-n", "--name", type=str, default="yolox-nano", help="Model name"
-    )
+    parser.add_argument("-expn", "--experiment-name", type=str, default=None)
     parser.add_argument("-c", "--ckpt", default=None, type=str, help="Checkpoint path")
     parser.add_argument("-b", "--batch-size", type=int, default=8, help="Batch size")
-    parser.add_argument("--cache", action="store_true", help="Cache images")
+    parser.add_argument(
+        "--cache",
+        type=str,
+        nargs="?",
+        const="ram",
+        default=None,
+        help="Cache images to ram/disk for faster training",
+    )
     parser.add_argument(
         "--smoke-test",
         action="store_true",
-        help="Run in smoke test mode to verify setup",
+        help="Run one epoch on a tiny data subset to verify the training code runs",
     )
     return parser
 
 
+def build_args(parsed):
+    # yolox.core.Trainer reads several args attributes we don't expose as CLI
+    # flags here since this pipeline only ever trains single-process on CPU.
+    parsed.resume = False
+    parsed.start_epoch = None
+    parsed.num_machines = 1
+    parsed.machine_rank = 0
+    parsed.dist_backend = "nccl"
+    parsed.dist_url = None
+    parsed.devices = None
+    parsed.fp16 = False
+    parsed.occupy = False
+    parsed.logger = "tensorboard"
+    return parsed
+
+
 def main():
-    parser = make_parser()
-    args = parser.parse_args()
+    args = build_args(make_parser().parse_args())
 
-    # Phase 3.9: Map args.cache to None if false (disable caching cleanly)
-    if not args.cache:
-        args.cache = None
+    exp = get_exp(args.exp_file, None)
+    check_exp_value(exp)
+    if not args.experiment_name:
+        args.experiment_name = exp.exp_name
 
-    exp = get_exp(args.exp_file, args.name)
-
-    # Phase 3.9: Ensure cache_img is None after instantiating Exp
-    exp.cache_img = None
-
-    # Phase 3.3: CPU worker limits
     if not torch.cuda.is_available():
         exp.data_num_workers = 2
         print("Configuring training to use 2 dataloader workers for CPU.")
 
     if args.smoke_test:
         exp.max_epoch = 1
-        print("Smoke-test mode: Setting max epochs to 1.")
+        # Force the eval path to run every epoch so it's actually smoke-tested too.
+        exp.eval_interval = 1
+        print("Smoke-test mode: 1 epoch, evaluating every epoch.")
 
-    # Safe retrieval of Third-party Env Variables (Checklist requirement)
-    run_name = os.getenv("RUN_NAME", None)
-    run_name = (
-        None if (run_name is None or len(run_name.strip()) == 0) else run_name.strip()
-    )
-
-    mlflow_run_name = os.getenv("MLFLOW_RUN_NAME", None)
-    mlflow_run_name = (
-        None
-        if (mlflow_run_name is None or len(mlflow_run_name.strip()) == 0)
-        else mlflow_run_name.strip()
-    )
-
-    print(
-        f"Orchestration environment info: RUN_NAME={run_name}, MLFLOW_RUN_NAME={mlflow_run_name}"
-    )
-
-    # Initialize and run training
     trainer = MLOpsTrainer(exp, args)
     trainer.train()
 

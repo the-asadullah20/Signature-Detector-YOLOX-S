@@ -14,7 +14,8 @@ RUN pip install --default-timeout=1000 --no-cache-dir --user \
     python-multipart \
     onnxruntime \
     "numpy<2.0.0" \
-    pillow
+    pillow \
+    huggingface_hub
 
 # Deep clean to save space: remove cache, tests, dist-info, and __pycache__
 RUN find /root/.local -name '*.pyc' -delete && \
@@ -33,10 +34,12 @@ WORKDIR /app
 # Copy the lightweight optimized python site-packages
 COPY --from=builder /root/.local /root/.local
 
-# Copy application files
+# Copy application files. No model weights baked in here -- the container
+# downloads model.onnx from the signdetect HF registry on startup (see
+# app/services/model_download.py), so it always serves whatever is currently
+# published there instead of whatever was committed when this image was built.
+# Requires HF_TOKEN at `docker run` time, e.g.: docker run -e HF_TOKEN=... ...
 COPY app /app/app
-COPY best_ckpt_yolo_s.onnx /app/best_ckpt_yolo_s.onnx
-COPY best_ckpt_yolo_s.onnx.data /app/best_ckpt_yolo_s.onnx.data
 
 # Setup environment paths
 ENV PATH=/root/.local/bin:$PATH
