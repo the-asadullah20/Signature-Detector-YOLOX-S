@@ -1,0 +1,16 @@
+6ddff4824372906469a7fae2dc3206c7aa4bbaee
+# Pinned commit of https://github.com/Megvii-BaseDetection/YOLOX (Apache-2.0).
+# scripts/vendor_yolox.sh reads line 1 of this file and downloads that commit's
+# zip archive via curl+unzip -- never `git clone` (see project policy).
+#
+# To bump the pin:
+#   1. Pick a new commit SHA from the upstream repo and replace line 1 above.
+#   2. Run `scripts/vendor_yolox.sh` locally to fetch it into ./yolox (gitignored,
+#      regenerated on every CI run -- do not commit it).
+#   3. Diff the freshly vendored yolox/evaluators/coco_evaluator.py and
+#      yolox/data/data_prefetcher.py against the previous upstream versions. If
+#      upstream changed either file, hand-merge the torch.cuda.is_available() CPU
+#      guard into patches/yolox/evaluators/coco_evaluator.py and
+#      patches/yolox/data/data_prefetcher.py (those two files are what actually
+#      ship in this repo -- vendor_yolox.sh overwrites the fresh copies with them).
+#   4. Commit the updated VENDOR_VERSION and patches/ files.
