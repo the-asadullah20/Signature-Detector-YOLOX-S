@@ -19,6 +19,10 @@ image = (
         "uvicorn",
         "python-multipart",
         "huggingface_hub",
+        "pymupdf",
+        "prometheus-client",
+        "psutil",
+        "scipy",
     )
     .add_local_dir("app", remote_path="/root/app")
 )
