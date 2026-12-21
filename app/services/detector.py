@@ -1,6 +1,7 @@
 import io
 import os
 import time
+import fitz  # PyMuPDF
 import numpy as np
 from PIL import Image
 import onnxruntime as ort
@@ -213,6 +214,91 @@ class SignatureDetector:
             "confidence": round(max_score, 4),
             "boxes": result_boxes,
             "inference_time_ms": round(inference_time_ms, 2),
+        }
+
+    def detect_pdf(
+        self,
+        pdf_bytes: bytes,
+        conf_threshold: float,
+        iou_threshold: float,
+        dpi: int = 150,
+    ):
+        """
+        Render each page of a PDF and run signature detection on every page.
+        Returns page-level signature presence and bounding boxes (in both
+        rendered-image pixel coordinates and original PDF point coordinates).
+        """
+        start_time = time.time()
+
+        try:
+            doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        except Exception as e:
+            raise ValueError(f"Invalid PDF file: {str(e)}") from e
+
+        with doc:
+            if len(doc) == 0:
+                raise ValueError("PDF file has no pages.")
+
+            pages = []
+            pages_with_signatures = []
+            total_signatures = 0
+
+            for page_idx in range(len(doc)):
+                page = doc[page_idx]
+                pix = page.get_pixmap(dpi=dpi)
+                image_bytes = pix.tobytes("png")
+
+                page_result = self.detect(
+                    image_bytes=image_bytes,
+                    conf_threshold=conf_threshold,
+                    iou_threshold=iou_threshold,
+                )
+
+                scale_x = page.rect.width / pix.width if pix.width > 0 else 1.0
+                scale_y = page.rect.height / pix.height if pix.height > 0 else 1.0
+                pdf_boxes = [
+                    [
+                        round(x1 * scale_x, 2),
+                        round(y1 * scale_y, 2),
+                        round(x2 * scale_x, 2),
+                        round(y2 * scale_y, 2),
+                    ]
+                    for x1, y1, x2, y2 in page_result["boxes"]
+                ]
+
+                page_number = page_idx + 1
+                if page_result["has_signature"]:
+                    pages_with_signatures.append(page_number)
+                    total_signatures += len(page_result["boxes"])
+
+                pages.append(
+                    {
+                        "page": page_number,
+                        "has_signature": page_result["has_signature"],
+                        "confidence": page_result["confidence"],
+                        "boxes": page_result["boxes"],
+                        "pdf_boxes": pdf_boxes,
+                        "page_size": {
+                            "width": round(float(page.rect.width), 2),
+                            "height": round(float(page.rect.height), 2),
+                        },
+                        "image_size": {
+                            "width": pix.width,
+                            "height": pix.height,
+                        },
+                        "inference_time_ms": page_result["inference_time_ms"],
+                    }
+                )
+
+        total_time_ms = (time.time() - start_time) * 1000
+
+        return {
+            "total_pages": len(pages),
+            "has_signature": len(pages_with_signatures) > 0,
+            "pages_with_signatures": pages_with_signatures,
+            "total_signatures": total_signatures,
+            "inference_time_ms": round(total_time_ms, 2),
+            "pages": pages,
         }
 
 

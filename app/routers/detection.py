@@ -8,10 +8,53 @@ from app.monitoring import REQUEST_COUNT, check_data_drift
 router = APIRouter()
 
 
-@router.post("/detect", summary="Detect signature in an uploaded image")
+def _is_pdf_upload(file: UploadFile, contents: bytes) -> bool:
+    """Check whether an uploaded file is a PDF by header, filename, or content type."""
+    if contents.lstrip().startswith(b"%PDF-"):
+        return True
+    if file.filename and file.filename.lower().endswith(".pdf"):
+        return True
+    if file.content_type == "application/pdf":
+        return True
+    return False
+
+
+def _run_pdf_detection(contents: bytes, endpoint: str):
+    """Execute PDF signature detection and record metrics/drift."""
+    try:
+        results = detector_service.detect_pdf(
+            pdf_bytes=contents,
+            conf_threshold=settings.DEFAULT_CONF_THRESHOLD,
+            iou_threshold=settings.DEFAULT_IOU_THRESHOLD,
+        )
+    except ValueError as e:
+        REQUEST_COUNT.labels(endpoint=endpoint, status="400").inc()
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        REQUEST_COUNT.labels(endpoint=endpoint, status="500").inc()
+        raise HTTPException(status_code=500, detail=str(e))
+
+    REQUEST_COUNT.labels(endpoint=endpoint, status="200").inc()
+
+    drift_detected = False
+    for page in results["pages"]:
+        w = page["image_size"]["width"]
+        h = page["image_size"]["height"]
+        aspect_ratio = w / h if h > 0 else 1.0
+        if check_data_drift(aspect_ratio):
+            drift_detected = True
+
+    if drift_detected:
+        results["drift_detected"] = True
+        results["warning"] = "Data drift (aspect ratio shift) detected."
+
+    return results
+
+
+@router.post("/detect", summary="Detect signature in an uploaded image or PDF")
 async def detect_signature(
     file: UploadFile = File(
-        ..., description="Image file (PNG, JPEG, etc.) to scan for signatures"
+        ..., description="Image (PNG, JPEG, etc.) or PDF file to scan for signatures"
     )
 ):
     # Read the uploaded file bytes
@@ -22,6 +65,9 @@ async def detect_signature(
         raise HTTPException(
             status_code=400, detail=f"Could not read uploaded file: {str(e)}"
         )
+
+    if _is_pdf_upload(file, contents):
+        return _run_pdf_detection(contents, endpoint="/detect")
 
     # Calculate aspect ratio of the uploaded image
     try:
@@ -51,3 +97,21 @@ async def detect_signature(
     except Exception as e:
         REQUEST_COUNT.labels(endpoint="/detect", status="500").inc()
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post(
+    "/detect/pdf",
+    summary="Detect signatures across all pages of an uploaded PDF",
+)
+async def detect_signature_pdf(
+    file: UploadFile = File(..., description="PDF file to scan for signatures")
+):
+    try:
+        contents = await file.read()
+    except Exception as e:
+        REQUEST_COUNT.labels(endpoint="/detect/pdf", status="400").inc()
+        raise HTTPException(
+            status_code=400, detail=f"Could not read uploaded file: {str(e)}"
+        )
+
+    return _run_pdf_detection(contents, endpoint="/detect/pdf")

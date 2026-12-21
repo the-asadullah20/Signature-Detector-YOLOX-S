@@ -9,7 +9,7 @@ from app.monitoring import REQUEST_COUNT, CPU_USAGE, RAM_USAGE
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
-    description="Minimal, ultra-fast API for detecting signatures in images using YOLOX-S and ONNX Runtime.",
+    description="Minimal, ultra-fast API for detecting signatures in images and PDFs using YOLOX-S and ONNX Runtime.",
 )
 
 # Enable CORS (Cross-Origin Resource Sharing)
