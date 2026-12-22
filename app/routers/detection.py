@@ -58,8 +58,12 @@ async def detect_signature(
         ..., description="Image (PNG, JPEG, etc.) or PDF file to scan for signatures"
     ),
     return_image: bool = Query(
-        False,
-        description="If true, return the annotated PNG image (or annotated PDF) directly instead of JSON.",
+        True,
+        description=(
+            "If true and signatures are found, return the actual uploaded image "
+            "(or signed PDF pages) with bounding boxes drawn. If no signature is "
+            "found, JSON is returned without an image."
+        ),
     ),
 ):
     # Read the uploaded file bytes
@@ -74,17 +78,19 @@ async def detect_signature(
     if _is_pdf_upload(file, contents):
         if return_image:
             try:
-                annotated_pdf = detector_service.annotate_pdf(
+                annotated_pdf, pdf_results = detector_service.annotate_pdf(
                     pdf_bytes=contents,
                     conf_threshold=settings.DEFAULT_CONF_THRESHOLD,
                     iou_threshold=settings.DEFAULT_IOU_THRESHOLD,
                 )
                 REQUEST_COUNT.labels(endpoint="/detect", status="200").inc()
+                if annotated_pdf is None:
+                    return pdf_results
                 return Response(
                     content=annotated_pdf,
                     media_type="application/pdf",
                     headers={
-                        "Content-Disposition": 'inline; filename="annotated.pdf"'
+                        "Content-Disposition": 'inline; filename="signed_pages.pdf"'
                     },
                 )
             except ValueError as e:
@@ -119,7 +125,7 @@ async def detect_signature(
             results["drift_detected"] = True
             results["warning"] = "Data drift (aspect ratio shift) detected."
 
-        if return_image:
+        if return_image and results["has_signature"]:
             img_bytes = base64.b64decode(results["annotated_image_base64"])
             return Response(content=img_bytes, media_type="image/png")
 
@@ -137,7 +143,7 @@ async def detect_signature_pdf(
     file: UploadFile = File(..., description="PDF file to scan for signatures"),
     return_pdf: bool = Query(
         False,
-        description="If true, return the annotated PDF file with bounding boxes drawn on every page.",
+        description="If true and signatures are found, return a PDF with only the signed pages and bounding boxes drawn.",
     ),
 ):
     try:
@@ -150,16 +156,18 @@ async def detect_signature_pdf(
 
     if return_pdf:
         try:
-            annotated_pdf = detector_service.annotate_pdf(
+            annotated_pdf, pdf_results = detector_service.annotate_pdf(
                 pdf_bytes=contents,
                 conf_threshold=settings.DEFAULT_CONF_THRESHOLD,
                 iou_threshold=settings.DEFAULT_IOU_THRESHOLD,
             )
             REQUEST_COUNT.labels(endpoint="/detect/pdf", status="200").inc()
+            if annotated_pdf is None:
+                return pdf_results
             return Response(
                 content=annotated_pdf,
                 media_type="application/pdf",
-                headers={"Content-Disposition": 'inline; filename="annotated.pdf"'},
+                headers={"Content-Disposition": 'inline; filename="signed_pages.pdf"'},
             )
         except ValueError as e:
             REQUEST_COUNT.labels(endpoint="/detect/pdf", status="400").inc()

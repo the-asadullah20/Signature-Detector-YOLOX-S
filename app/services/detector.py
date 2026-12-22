@@ -210,20 +210,26 @@ class SignatureDetector:
             if len(final_scores) > 0:
                 max_score = float(np.max(final_scores))
 
-        annotated_bytes = self.draw_boxes_on_image(image_bytes, result_boxes, box_scores)
-        annotated_b64 = base64.b64encode(annotated_bytes).decode("ascii")
+        annotated_b64 = None
+        if len(result_boxes) > 0:
+            annotated_bytes = self.draw_boxes_on_image(
+                image_bytes, result_boxes, box_scores
+            )
+            annotated_b64 = base64.b64encode(annotated_bytes).decode("ascii")
 
         inference_time_ms = (time.time() - start_time) * 1000
 
-        return {
+        response = {
             "has_signature": len(result_boxes) > 0,
             "count": len(result_boxes),
             "confidence": round(max_score, 4),
             "confidences": box_scores,
             "boxes": result_boxes,
-            "annotated_image_base64": annotated_b64,
             "inference_time_ms": round(inference_time_ms, 2),
         }
+        if annotated_b64 is not None:
+            response["annotated_image_base64"] = annotated_b64
+        return response
 
     def draw_boxes_on_image(
         self,
@@ -320,29 +326,31 @@ class SignatureDetector:
                     pages_with_signatures.append(page_number)
                     total_signatures += len(page_result["boxes"])
 
-                pages.append(
-                    {
-                        "page": page_number,
-                        "has_signature": page_result["has_signature"],
-                        "count": page_result.get("count", len(page_result["boxes"])),
-                        "confidence": page_result["confidence"],
-                        "confidences": page_result.get("confidences", []),
-                        "boxes": page_result["boxes"],
-                        "pdf_boxes": pdf_boxes,
-                        "annotated_image_base64": page_result.get(
-                            "annotated_image_base64"
-                        ),
-                        "page_size": {
-                            "width": round(float(page.rect.width), 2),
-                            "height": round(float(page.rect.height), 2),
-                        },
-                        "image_size": {
-                            "width": pix.width,
-                            "height": pix.height,
-                        },
-                        "inference_time_ms": page_result["inference_time_ms"],
-                    }
-                )
+                page_entry = {
+                    "page": page_number,
+                    "has_signature": page_result["has_signature"],
+                    "count": page_result.get("count", len(page_result["boxes"])),
+                    "confidence": page_result["confidence"],
+                    "confidences": page_result.get("confidences", []),
+                    "boxes": page_result["boxes"],
+                    "pdf_boxes": pdf_boxes,
+                    "page_size": {
+                        "width": round(float(page.rect.width), 2),
+                        "height": round(float(page.rect.height), 2),
+                    },
+                    "image_size": {
+                        "width": pix.width,
+                        "height": pix.height,
+                    },
+                    "inference_time_ms": page_result["inference_time_ms"],
+                }
+                if page_result["has_signature"] and page_result.get(
+                    "annotated_image_base64"
+                ):
+                    page_entry["annotated_image_base64"] = page_result[
+                        "annotated_image_base64"
+                    ]
+                pages.append(page_entry)
 
         total_time_ms = (time.time() - start_time) * 1000
 
@@ -361,23 +369,34 @@ class SignatureDetector:
         conf_threshold: float,
         iou_threshold: float,
         dpi: int = 150,
-    ) -> bytes:
-        """Draw red bounding boxes on every detected signature across all PDF pages."""
+    ) -> tuple[bytes | None, dict]:
+        """
+        Draw red bounding boxes on every detected signature and return a PDF
+        containing only the pages that have signatures (or None if none found).
+        """
         results = self.detect_pdf(
             pdf_bytes=pdf_bytes,
             conf_threshold=conf_threshold,
             iou_threshold=iou_threshold,
             dpi=dpi,
         )
-        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-        with doc:
+        if not results["has_signature"]:
+            return None, results
+
+        src_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        out_doc = fitz.open()
+        with src_doc, out_doc:
             for page_info in results["pages"]:
-                page = doc[page_info["page"] - 1]
+                if not page_info["has_signature"]:
+                    continue
+                src_idx = page_info["page"] - 1
+                out_doc.insert_pdf(src_doc, from_page=src_idx, to_page=src_idx)
+                out_page = out_doc[-1]
                 for x1, y1, x2, y2 in page_info["pdf_boxes"]:
-                    page.draw_rect(
+                    out_page.draw_rect(
                         fitz.Rect(x1, y1, x2, y2), color=(1, 0, 0), width=2
                     )
-            return doc.tobytes()
+            return out_doc.tobytes(), results
 
 
 # Global singleton instance

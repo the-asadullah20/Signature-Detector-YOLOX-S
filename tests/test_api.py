@@ -161,6 +161,12 @@ def test_detect_invalid_pdf():
     assert response.status_code == 400
 
 
+def test_home_ui():
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "Handwritten Signature Detector" in response.text
+
+
 def test_detect_multiple_boxes_and_return_image(monkeypatch):
     import base64
 
@@ -187,7 +193,8 @@ def test_detect_multiple_boxes_and_return_image(monkeypatch):
     monkeypatch.setattr(detector_service, "detect", fake_detect)
 
     resp_json = client.post(
-        "/detect", files={"file": ("multi.png", img_bytes, "image/png")}
+        "/detect?return_image=false",
+        files={"file": ("multi.png", img_bytes, "image/png")},
     )
     assert resp_json.status_code == 200
     data = resp_json.json()
@@ -195,8 +202,9 @@ def test_detect_multiple_boxes_and_return_image(monkeypatch):
     assert len(data["boxes"]) == 2
     assert len(data["annotated_image_base64"]) > 0
 
+    # Default /detect returns actual PNG when signature is found
     resp_img = client.post(
-        "/detect?return_image=true",
+        "/detect",
         files={"file": ("multi.png", img_bytes, "image/png")},
     )
     assert resp_img.status_code == 200
@@ -204,17 +212,59 @@ def test_detect_multiple_boxes_and_return_image(monkeypatch):
     assert resp_img.content.startswith(b"\x89PNG")
 
 
-def test_detect_pdf_return_pdf(monkeypatch):
+def test_detect_no_signature_returns_no_image(monkeypatch):
+    img = Image.new("RGB", (200, 200), color=(255, 255, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    img_bytes = buf.getvalue()
+
+    def fake_detect_empty(
+        image_bytes: bytes, conf_threshold: float, iou_threshold: float
+    ):
+        return {
+            "has_signature": False,
+            "count": 0,
+            "confidence": 0.0,
+            "confidences": [],
+            "boxes": [],
+            "inference_time_ms": 8.0,
+        }
+
+    monkeypatch.setattr(detector_service, "detect", fake_detect_empty)
+
+    resp = client.post(
+        "/detect", files={"file": ("empty.png", img_bytes, "image/png")}
+    )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/json"
+    data = resp.json()
+    assert data["has_signature"] is False
+    assert "annotated_image_base64" not in data
+
+
+def test_detect_pdf_return_pdf_only_signed_pages(monkeypatch):
     pdf_bytes = _make_sample_pdf(num_pages=2)
 
+    call_count = {"n": 0}
+
     def fake_detect(image_bytes: bytes, conf_threshold: float, iou_threshold: float):
+        call_count["n"] += 1
+        if call_count["n"] == 2:
+            return {
+                "has_signature": True,
+                "count": 2,
+                "confidence": 0.9,
+                "confidences": [0.9, 0.85],
+                "boxes": [[50, 60, 150, 100], [200, 300, 320, 360]],
+                "inference_time_ms": 10.0,
+            }
         return {
-            "has_signature": True,
-            "count": 2,
-            "confidence": 0.9,
-            "confidences": [0.9, 0.85],
-            "boxes": [[50, 60, 150, 100], [200, 300, 320, 360]],
-            "inference_time_ms": 10.0,
+            "has_signature": False,
+            "count": 0,
+            "confidence": 0.0,
+            "confidences": [],
+            "boxes": [],
+            "inference_time_ms": 9.0,
         }
 
     monkeypatch.setattr(detector_service, "detect", fake_detect)
@@ -226,3 +276,33 @@ def test_detect_pdf_return_pdf(monkeypatch):
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "application/pdf"
     assert resp.content.startswith(b"%PDF-")
+
+    out_doc = fitz.open(stream=resp.content, filetype="pdf")
+    assert len(out_doc) == 1
+    out_doc.close()
+
+
+def test_detect_pdf_no_signature_returns_json(monkeypatch):
+    pdf_bytes = _make_sample_pdf(num_pages=2)
+
+    def fake_detect_empty(
+        image_bytes: bytes, conf_threshold: float, iou_threshold: float
+    ):
+        return {
+            "has_signature": False,
+            "count": 0,
+            "confidence": 0.0,
+            "confidences": [],
+            "boxes": [],
+            "inference_time_ms": 9.0,
+        }
+
+    monkeypatch.setattr(detector_service, "detect", fake_detect_empty)
+
+    resp = client.post(
+        "/detect/pdf?return_pdf=true",
+        files={"file": ("sample.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/json"
+    assert resp.json()["has_signature"] is False
