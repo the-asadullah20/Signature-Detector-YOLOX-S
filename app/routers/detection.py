@@ -1,6 +1,7 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException
-from PIL import Image
+import base64
 import io
+from fastapi import APIRouter, UploadFile, File, HTTPException, Query, Response
+from PIL import Image
 from app.services.detector import detector_service
 from app.config import settings
 from app.monitoring import REQUEST_COUNT, check_data_drift
@@ -55,7 +56,11 @@ def _run_pdf_detection(contents: bytes, endpoint: str):
 async def detect_signature(
     file: UploadFile = File(
         ..., description="Image (PNG, JPEG, etc.) or PDF file to scan for signatures"
-    )
+    ),
+    return_image: bool = Query(
+        False,
+        description="If true, return the annotated PNG image (or annotated PDF) directly instead of JSON.",
+    ),
 ):
     # Read the uploaded file bytes
     try:
@@ -67,6 +72,27 @@ async def detect_signature(
         )
 
     if _is_pdf_upload(file, contents):
+        if return_image:
+            try:
+                annotated_pdf = detector_service.annotate_pdf(
+                    pdf_bytes=contents,
+                    conf_threshold=settings.DEFAULT_CONF_THRESHOLD,
+                    iou_threshold=settings.DEFAULT_IOU_THRESHOLD,
+                )
+                REQUEST_COUNT.labels(endpoint="/detect", status="200").inc()
+                return Response(
+                    content=annotated_pdf,
+                    media_type="application/pdf",
+                    headers={
+                        "Content-Disposition": 'inline; filename="annotated.pdf"'
+                    },
+                )
+            except ValueError as e:
+                REQUEST_COUNT.labels(endpoint="/detect", status="400").inc()
+                raise HTTPException(status_code=400, detail=str(e))
+            except Exception as e:
+                REQUEST_COUNT.labels(endpoint="/detect", status="500").inc()
+                raise HTTPException(status_code=500, detail=str(e))
         return _run_pdf_detection(contents, endpoint="/detect")
 
     # Calculate aspect ratio of the uploaded image
@@ -93,6 +119,10 @@ async def detect_signature(
             results["drift_detected"] = True
             results["warning"] = "Data drift (aspect ratio shift) detected."
 
+        if return_image:
+            img_bytes = base64.b64decode(results["annotated_image_base64"])
+            return Response(content=img_bytes, media_type="image/png")
+
         return results
     except Exception as e:
         REQUEST_COUNT.labels(endpoint="/detect", status="500").inc()
@@ -104,7 +134,11 @@ async def detect_signature(
     summary="Detect signatures across all pages of an uploaded PDF",
 )
 async def detect_signature_pdf(
-    file: UploadFile = File(..., description="PDF file to scan for signatures")
+    file: UploadFile = File(..., description="PDF file to scan for signatures"),
+    return_pdf: bool = Query(
+        False,
+        description="If true, return the annotated PDF file with bounding boxes drawn on every page.",
+    ),
 ):
     try:
         contents = await file.read()
@@ -113,5 +147,25 @@ async def detect_signature_pdf(
         raise HTTPException(
             status_code=400, detail=f"Could not read uploaded file: {str(e)}"
         )
+
+    if return_pdf:
+        try:
+            annotated_pdf = detector_service.annotate_pdf(
+                pdf_bytes=contents,
+                conf_threshold=settings.DEFAULT_CONF_THRESHOLD,
+                iou_threshold=settings.DEFAULT_IOU_THRESHOLD,
+            )
+            REQUEST_COUNT.labels(endpoint="/detect/pdf", status="200").inc()
+            return Response(
+                content=annotated_pdf,
+                media_type="application/pdf",
+                headers={"Content-Disposition": 'inline; filename="annotated.pdf"'},
+            )
+        except ValueError as e:
+            REQUEST_COUNT.labels(endpoint="/detect/pdf", status="400").inc()
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            REQUEST_COUNT.labels(endpoint="/detect/pdf", status="500").inc()
+            raise HTTPException(status_code=500, detail=str(e))
 
     return _run_pdf_detection(contents, endpoint="/detect/pdf")

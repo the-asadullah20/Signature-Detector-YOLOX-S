@@ -159,3 +159,70 @@ def test_detect_invalid_pdf():
         files={"file": ("broken.pdf", b"not-a-valid-pdf", "application/pdf")},
     )
     assert response.status_code == 400
+
+
+def test_detect_multiple_boxes_and_return_image(monkeypatch):
+    import base64
+
+    img = Image.new("RGB", (400, 300), color=(255, 255, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    img_bytes = buf.getvalue()
+
+    boxes = [[20, 30, 120, 80], [220, 150, 350, 210]]
+    scores = [0.91, 0.87]
+    annotated = detector_service.draw_boxes_on_image(img_bytes, boxes, scores)
+
+    def fake_detect(image_bytes: bytes, conf_threshold: float, iou_threshold: float):
+        return {
+            "has_signature": True,
+            "count": 2,
+            "confidence": 0.91,
+            "confidences": scores,
+            "boxes": boxes,
+            "annotated_image_base64": base64.b64encode(annotated).decode("ascii"),
+            "inference_time_ms": 11.0,
+        }
+
+    monkeypatch.setattr(detector_service, "detect", fake_detect)
+
+    resp_json = client.post(
+        "/detect", files={"file": ("multi.png", img_bytes, "image/png")}
+    )
+    assert resp_json.status_code == 200
+    data = resp_json.json()
+    assert data["count"] == 2
+    assert len(data["boxes"]) == 2
+    assert len(data["annotated_image_base64"]) > 0
+
+    resp_img = client.post(
+        "/detect?return_image=true",
+        files={"file": ("multi.png", img_bytes, "image/png")},
+    )
+    assert resp_img.status_code == 200
+    assert resp_img.headers["content-type"] == "image/png"
+    assert resp_img.content.startswith(b"\x89PNG")
+
+
+def test_detect_pdf_return_pdf(monkeypatch):
+    pdf_bytes = _make_sample_pdf(num_pages=2)
+
+    def fake_detect(image_bytes: bytes, conf_threshold: float, iou_threshold: float):
+        return {
+            "has_signature": True,
+            "count": 2,
+            "confidence": 0.9,
+            "confidences": [0.9, 0.85],
+            "boxes": [[50, 60, 150, 100], [200, 300, 320, 360]],
+            "inference_time_ms": 10.0,
+        }
+
+    monkeypatch.setattr(detector_service, "detect", fake_detect)
+
+    resp = client.post(
+        "/detect/pdf?return_pdf=true",
+        files={"file": ("sample.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/pdf"
+    assert resp.content.startswith(b"%PDF-")

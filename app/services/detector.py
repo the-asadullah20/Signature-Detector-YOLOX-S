@@ -1,9 +1,10 @@
+import base64
 import io
 import os
 import time
 import fitz  # PyMuPDF
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 import onnxruntime as ort
 from app.config import settings
 from app.services.model_download import ensure_model_downloaded
@@ -173,6 +174,7 @@ class SignatureDetector:
         filtered_scores = scores[keep_indices]
 
         result_boxes = []
+        box_scores = []
         max_score = 0.0
 
         if len(filtered_boxes) > 0:
@@ -201,20 +203,67 @@ class SignatureDetector:
             final_boxes = boxes_xyxy[keep]
             final_scores = filtered_scores[keep]
 
-            for box in final_boxes:
+            for box, score in zip(final_boxes, final_scores):
                 result_boxes.append([int(round(coord)) for coord in box])
+                box_scores.append(round(float(score), 4))
 
             if len(final_scores) > 0:
                 max_score = float(np.max(final_scores))
+
+        annotated_bytes = self.draw_boxes_on_image(image_bytes, result_boxes, box_scores)
+        annotated_b64 = base64.b64encode(annotated_bytes).decode("ascii")
 
         inference_time_ms = (time.time() - start_time) * 1000
 
         return {
             "has_signature": len(result_boxes) > 0,
+            "count": len(result_boxes),
             "confidence": round(max_score, 4),
+            "confidences": box_scores,
             "boxes": result_boxes,
+            "annotated_image_base64": annotated_b64,
             "inference_time_ms": round(inference_time_ms, 2),
         }
+
+    def draw_boxes_on_image(
+        self,
+        image_bytes: bytes,
+        boxes: list,
+        scores: list | None = None,
+    ) -> bytes:
+        """Draw all detected signature bounding boxes onto the image and return PNG bytes."""
+        img = Image.open(io.BytesIO(image_bytes))
+        if img.mode != "RGB":
+            img = img.convert("RGB")
+
+        if boxes:
+            draw = ImageDraw.Draw(img)
+            line_width = max(2, int(min(img.size) * 0.004))
+
+            for idx, box in enumerate(boxes):
+                x1, y1, x2, y2 = box
+                draw.rectangle([x1, y1, x2, y2], outline=(220, 38, 38), width=line_width)
+
+                label = (
+                    f"signature {scores[idx]:.2f}"
+                    if scores is not None and idx < len(scores)
+                    else "signature"
+                )
+                text_bbox = draw.textbbox((0, 0), label)
+                text_w = text_bbox[2] - text_bbox[0]
+                text_h = text_bbox[3] - text_bbox[1]
+                pad = 3
+                label_y1 = max(0, y1 - text_h - pad * 2)
+                label_y2 = label_y1 + text_h + pad * 2
+                draw.rectangle(
+                    [x1, label_y1, x1 + text_w + pad * 2, label_y2],
+                    fill=(220, 38, 38),
+                )
+                draw.text((x1 + pad, label_y1 + pad), label, fill=(255, 255, 255))
+
+        out = io.BytesIO()
+        img.save(out, format="PNG")
+        return out.getvalue()
 
     def detect_pdf(
         self,
@@ -275,9 +324,14 @@ class SignatureDetector:
                     {
                         "page": page_number,
                         "has_signature": page_result["has_signature"],
+                        "count": page_result.get("count", len(page_result["boxes"])),
                         "confidence": page_result["confidence"],
+                        "confidences": page_result.get("confidences", []),
                         "boxes": page_result["boxes"],
                         "pdf_boxes": pdf_boxes,
+                        "annotated_image_base64": page_result.get(
+                            "annotated_image_base64"
+                        ),
                         "page_size": {
                             "width": round(float(page.rect.width), 2),
                             "height": round(float(page.rect.height), 2),
@@ -300,6 +354,30 @@ class SignatureDetector:
             "inference_time_ms": round(total_time_ms, 2),
             "pages": pages,
         }
+
+    def annotate_pdf(
+        self,
+        pdf_bytes: bytes,
+        conf_threshold: float,
+        iou_threshold: float,
+        dpi: int = 150,
+    ) -> bytes:
+        """Draw red bounding boxes on every detected signature across all PDF pages."""
+        results = self.detect_pdf(
+            pdf_bytes=pdf_bytes,
+            conf_threshold=conf_threshold,
+            iou_threshold=iou_threshold,
+            dpi=dpi,
+        )
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        with doc:
+            for page_info in results["pages"]:
+                page = doc[page_info["page"] - 1]
+                for x1, y1, x2, y2 in page_info["pdf_boxes"]:
+                    page.draw_rect(
+                        fitz.Rect(x1, y1, x2, y2), color=(1, 0, 0), width=2
+                    )
+            return doc.tobytes()
 
 
 # Global singleton instance
