@@ -84,7 +84,7 @@ async def home():
       status.textContent = 'Processing...';
       out.innerHTML = '';
       try {
-        const url = isPdf ? '/detect/pdf' : '/detect?return_image=false';
+        const url = isPdf ? '/detect/pdf?include_base64=true' : '/detect?include_base64=true';
         const res = await fetch(url, { method: 'POST', body: fd });
         const data = await res.json();
         if (!res.ok) {
@@ -92,22 +92,27 @@ async def home():
           return;
         }
         if (isPdf) {
+          const cleanJson = {
+            ...data,
+            pages: data.pages.map(({ annotated_image_base64, ...rest }) => rest),
+          };
           if (!data.has_signature) {
-            out.innerHTML = `<div class="card"><span class="badge no">No Signature Detected</span><p>Scanned ${data.total_pages} page(s). No signatures found, so no page images are shown.</p></div>`;
+            out.innerHTML = `<div class="card"><span class="badge no">No Signature Detected</span><p>Scanned ${data.total_pages} page(s). No signatures found, so no page images are shown.</p><pre>${JSON.stringify(cleanJson, null, 2)}</pre></div>`;
             return;
           }
-          let html = `<div class="card"><span class="badge yes">Signatures Found: ${data.total_signatures}</span><p>Total Pages: ${data.total_pages} | Pages with Signatures: <b>${data.pages_with_signatures.join(', ')}</b> (${data.inference_time_ms} ms)</p></div>`;
+          let html = `<div class="card"><span class="badge yes">Signatures Found: ${data.total_signatures}</span><p>Total Pages: ${data.total_pages} | Pages with Signatures: <b>${data.pages_with_signatures.join(', ')}</b> (${data.inference_time_ms} ms)</p><pre>${JSON.stringify(cleanJson, null, 2)}</pre></div>`;
           for (const p of data.pages) {
             if (!p.has_signature) continue;
             html += `<div class="card"><b>Page ${p.page}</b> — ${p.count} signature(s) | Confidence: ${p.confidence}<pre>Boxes: ${JSON.stringify(p.boxes)}\nPDF Boxes: ${JSON.stringify(p.pdf_boxes)}</pre><img class="result-img" src="data:image/png;base64,${p.annotated_image_base64}" /></div>`;
           }
           out.innerHTML = html;
         } else {
+          const { annotated_image_base64, ...cleanJson } = data;
           if (!data.has_signature) {
-            out.innerHTML = `<div class="card"><span class="badge no">No Signature Detected</span><p>No signature found in this image, so no picture is shown.</p></div>`;
+            out.innerHTML = `<div class="card"><span class="badge no">No Signature Detected</span><p>No signature found in this image, so no picture is shown.</p><pre>${JSON.stringify(cleanJson, null, 2)}</pre></div>`;
             return;
           }
-          out.innerHTML = `<div class="card"><span class="badge yes">Signature Detected (${data.count})</span><p>Max Confidence: ${data.confidence} | Time: ${data.inference_time_ms} ms</p><pre>Boxes: ${JSON.stringify(data.boxes)}</pre><img class="result-img" src="data:image/png;base64,${data.annotated_image_base64}" /></div>`;
+          out.innerHTML = `<div class="card"><span class="badge yes">Signature Detected (${data.count})</span><p>Max Confidence: ${data.confidence} | Time: ${data.inference_time_ms} ms</p><pre>${JSON.stringify(cleanJson, null, 2)}</pre><img class="result-img" src="data:image/png;base64,${annotated_image_base64}" /></div>`;
         }
       } catch (err) {
         out.innerHTML = `<div class="card"><span class="badge no">Request Failed</span><pre>${err}</pre></div>`;

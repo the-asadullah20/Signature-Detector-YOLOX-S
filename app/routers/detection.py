@@ -58,13 +58,13 @@ async def detect_signature(
         ..., description="Image (PNG, JPEG, etc.) or PDF file to scan for signatures"
     ),
     return_image: bool = Query(
-        True,
+        False,
         description=(
             "If true and signatures are found, return the actual uploaded image "
-            "(or signed PDF pages) with bounding boxes drawn. If no signature is "
-            "found, JSON is returned without an image."
+            "(or signed PDF pages) with bounding boxes drawn instead of JSON."
         ),
     ),
+    include_base64: bool = Query(False, include_in_schema=False),
 ):
     # Read the uploaded file bytes
     try:
@@ -99,7 +99,11 @@ async def detect_signature(
             except Exception as e:
                 REQUEST_COUNT.labels(endpoint="/detect", status="500").inc()
                 raise HTTPException(status_code=500, detail=str(e))
-        return _run_pdf_detection(contents, endpoint="/detect")
+        pdf_results = _run_pdf_detection(contents, endpoint="/detect")
+        if not include_base64:
+            for p in pdf_results.get("pages", []):
+                p.pop("annotated_image_base64", None)
+        return pdf_results
 
     # Calculate aspect ratio of the uploaded image
     try:
@@ -129,6 +133,9 @@ async def detect_signature(
             img_bytes = base64.b64decode(results["annotated_image_base64"])
             return Response(content=img_bytes, media_type="image/png")
 
+        if not include_base64:
+            results.pop("annotated_image_base64", None)
+
         return results
     except Exception as e:
         REQUEST_COUNT.labels(endpoint="/detect", status="500").inc()
@@ -145,6 +152,7 @@ async def detect_signature_pdf(
         False,
         description="If true and signatures are found, return a PDF with only the signed pages and bounding boxes drawn.",
     ),
+    include_base64: bool = Query(False, include_in_schema=False),
 ):
     try:
         contents = await file.read()
@@ -176,4 +184,8 @@ async def detect_signature_pdf(
             REQUEST_COUNT.labels(endpoint="/detect/pdf", status="500").inc()
             raise HTTPException(status_code=500, detail=str(e))
 
-    return _run_pdf_detection(contents, endpoint="/detect/pdf")
+    pdf_results = _run_pdf_detection(contents, endpoint="/detect/pdf")
+    if not include_base64:
+        for p in pdf_results.get("pages", []):
+            p.pop("annotated_image_base64", None)
+    return pdf_results

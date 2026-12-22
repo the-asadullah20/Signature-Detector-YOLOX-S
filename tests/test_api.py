@@ -193,18 +193,24 @@ def test_detect_multiple_boxes_and_return_image(monkeypatch):
     monkeypatch.setattr(detector_service, "detect", fake_detect)
 
     resp_json = client.post(
-        "/detect?return_image=false",
+        "/detect",
         files={"file": ("multi.png", img_bytes, "image/png")},
     )
     assert resp_json.status_code == 200
     data = resp_json.json()
     assert data["count"] == 2
     assert len(data["boxes"]) == 2
-    assert len(data["annotated_image_base64"]) > 0
+    assert "annotated_image_base64" not in data
 
-    # Default /detect returns actual PNG when signature is found
+    resp_b64 = client.post(
+        "/detect?include_base64=true",
+        files={"file": ("multi.png", img_bytes, "image/png")},
+    )
+    assert resp_b64.status_code == 200
+    assert len(resp_b64.json()["annotated_image_base64"]) > 0
+
     resp_img = client.post(
-        "/detect",
+        "/detect?return_image=true",
         files={"file": ("multi.png", img_bytes, "image/png")},
     )
     assert resp_img.status_code == 200
